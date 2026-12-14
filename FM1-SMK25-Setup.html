@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<title>M-VAVE SMK-25 → FM-1 (Baud Girl FM-1+VA) — Komplettes Setup</title>
+<style>
+  :root { color-scheme: light; }
+  body { font-family: "Segoe UI", system-ui, sans-serif; margin: 32px auto; max-width: 900px; padding: 0 16px; color: #1a1a1a; line-height: 1.45; }
+  h1 { font-size: 1.5em; border-bottom: 3px solid #d6246e; padding-bottom: 8px; }
+  h2 { font-size: 1.15em; margin-top: 1.6em; color: #d6246e; }
+  table { border-collapse: collapse; width: 100%; margin: 10px 0; font-size: 0.92em; }
+  th, td { border: 1px solid #ccc; padding: 6px 9px; text-align: left; }
+  th { background: #f4e9ee; }
+  code { background: #f2f2f2; padding: 1px 5px; border-radius: 3px; font-size: 0.95em; }
+  .warn { background: #fff6e0; border-left: 4px solid #e6a817; padding: 10px 14px; margin: 12px 0; }
+  .good { background: #e9f7ec; border-left: 4px solid #2e9e4f; padding: 10px 14px; margin: 12px 0; }
+  .k { font-weight: 600; }
+  @media print { body { margin: 10mm; } h2 { break-after: avoid; } table { break-inside: avoid; } }
+</style>
+</head>
+<body>
+<h1>SMK-25 steuert FM-1 mit Baud-Girl-Firmware (FM-1+VA)</h1>
+<p>Stand: Version 102 der FM-1+VA. Alle CC-Nummern sind in der FM-1-Firmware <b>fix</b> — die Tastatur muss exakt diese CCs senden, es gibt keinen Lernmodus am FM-1.</p>
+
+<h2>1 · Verkabelung / Verbindung</h2>
+<table>
+<tr><th>Weg</th><th>So geht’s</th><th>Hinweis</th></tr>
+<tr><td><b>Bluetooth ( kabellos, empfohlen)</b></td>
+<td>FM-1: <span class="k">GLOBE → MIDI → BT Mode = Host</span>, dann <span class="k">BT Peripherals</span> öffnen, scannen, „SMK-25“ auswählen. Danach <span class="k">SAVE</span>.</td>
+<td>Der FM-1 verbindet sich als Host selbst mit der BLE-MIDI-Tastatur. Am SMK-25 muss nichts gepaart werden (BT-Taste nur bei Bedarf lang halten, falls der SMK-25 nicht sichtbar ist).</td></tr>
+<tr><td>Verkabelt über PC</td><td>Beide per USB an den Rechner; MIDI-Routing im DAW oder mit loopMIDI (Win) / Audio MIDI Setup (Mac) von SMK-25 → FM-1.</td><td>FM-1 erscheint am PC als normales MIDI-Gerät, ohne Treiber.</td></tr>
+<tr><td>Direktes Kabel</td><td><b>Nicht möglich.</b></td><td>FM-1-USB ist Device-only, die TRS-Buchse ist <b>nur Eingang</b>, der SMK-25 hat keinen MIDI-DIN-/TRS-Ausgang.</td></tr>
+</table>
+
+<h2>2 · Einstellungen am FM-1 (GLOBE → MIDI-Gruppe)</h2>
+<table>
+<tr><th>Zeile</th><th>Wert</th><th>Warum</th></tr>
+<tr><td>MIDI Channel</td><td><b>1</b></td><td>Noten, Preset-CCs, Panel-CCs — so wie die SMK-25-Datei es sendet.</td></tr>
+<tr><td>FX Channel</td><td><b>2</b></td><td><b>Muss sich von MIDI Channel unterscheiden</b>, sonst ist CC 7 Reverb-Mix statt Lautstärke.</td></tr>
+<tr><td>Ext Ctrl CC7 Vol</td><td><b>On</b></td><td>Dürfen externe Regler die Lautstärke ändern (CC 7).</td></tr>
+<tr><td>BT Mode</td><td><b>Host</b> (Funk) / <b>Off</b> (USB)</td><td>Siehe Abschnitt 1.</td></tr>
+<tr><td>Sequencer</td><td>nach Bedarf</td><td>PLAY/REC-Tasten der Tastatur schalten das mit.</td></tr>
+</table>
+<div class="warn">Danach unbedingt <b>SAVE</b> drücken — sonst sind die Einstellungen nach dem Ausschalten weg.</div>
+
+<h2>3 · Was die SMK-25 senden muss (IST in der mitgelieferten Datei FM1-SMK25.mkc)</h2>
+<p>Alles auf <b>Kanal 1</b>. Tasten = Töne wie immer (OKtave mit OCT± der Tastatur).</p>
+
+<h2>Knobs — Seite A (normal)</h2>
+<table>
+<tr><th>Knob</th><th>CC</th><th>Wirkung am FM-1</th></tr>
+<tr><td>1</td><td>74</td><td>Brightness (FM: Output-Level der Mod-Operatoren / VA: Cutoff)</td></tr>
+<tr><td>2</td><td>71</td><td>Feedback (FM) / Resonance (VA)</td></tr>
+<tr><td>3</td><td>73</td><td>Amp-Hüllkurve Attack (schaltet Envelope automatisch an)</td></tr>
+<tr><td>4</td><td>75</td><td>Decay</td></tr>
+<tr><td>5</td><td>70</td><td>Sustain</td></tr>
+<tr><td>6</td><td>72</td><td>Release</td></tr>
+<tr><td>7</td><td>76</td><td>LFO Speed</td></tr>
+<tr><td>8</td><td>77</td><td>LFO Pitch-Mod-Depth</td></tr>
+</table>
+<h2>Knobs — Seite B (KNOB-B-Taste)</h2>
+<table>
+<tr><th>Knob</th><th>CC</th><th>Wirkung</th></tr>
+<tr><td>9–12</td><td>85–88</td><td>Die 4 FM-1-Panelknöppe (je nach Knob-Bank am FM-1: Preset/Effekte/Global/Mixer)</td></tr>
+<tr><td>13</td><td>7</td><td>Gesamtlautstärke</td></tr>
+<tr><td>14</td><td>78</td><td>LFO-Delay</td></tr>
+<tr><td>15</td><td>58</td><td>Algorithmus (FM, wirkt ab der nächsten Note)</td></tr>
+<tr><td>16</td><td>64</td><td>Sustain-Pedal</td></tr>
+</table>
+
+<h2>Pads — Seite A</h2>
+<table>
+<tr><th>Pad</th><th>CC</th><th>FM-1-Funktion</th></tr>
+<tr><td>1</td><td>116</td><td>PRESETS − (Default zurück)</td></tr>
+<tr><td>2</td><td>117</td><td>PRESETS + (Default weiter)</td></tr>
+<tr><td>3</td><td>110</td><td>ARP</td></tr>
+<tr><td>4</td><td>111</td><td>SEQ (Sequencer an/aus)</td></tr>
+<tr><td>5</td><td>112</td><td>PLAY</td></tr>
+<tr><td>6</td><td>113</td><td>REC</td></tr>
+<tr><td>7</td><td>118</td><td>SELECT ▲</td></tr>
+<tr><td>8</td><td>119</td><td>SELECT ▼</td></tr>
+</table>
+<h2>Pads — Seite B (PAD-B-Taste)</h2>
+<table>
+<tr><th>Pad</th><th>CC</th><th>FM-1-Funktion</th></tr>
+<tr><td>9</td><td>102</td><td>FX</td></tr>
+<tr><td>10</td><td>103</td><td>SEL (Shift — gedrückt halten!)</td></tr>
+<tr><td>11</td><td>104</td><td>ENV</td></tr>
+<tr><td>12</td><td>105</td><td>LFO</td></tr>
+<tr><td>13</td><td>106</td><td>EDIT</td></tr>
+<tr><td>14</td><td>107</td><td>GLO (Global)</td></tr>
+<tr><td>15</td><td>108</td><td>HOME</td></tr>
+<tr><td>16</td><td>115</td><td>OCT + (FM-1-Oktave)</td></tr>
+</table>
+<h2>Transporttasten</h2>
+<table>
+<tr><th>Taste</th><th>CC</th><th>FM-1</th></tr>
+<tr><td>PLAY</td><td>112</td><td>Play/Stop</td></tr>
+<tr><td>STOP</td><td>110</td><td>ARP-Taste (als Stopp-Ersatz)</td></tr>
+<tr><td>REC</td><td>113</td><td>REC</td></tr>
+</table>
+<div class="warn"><b>Wichtig:</b> Pads/Tasten müssen <b>momentan</b> senden (127 beim Drücken, 0 beim Loslassen) — nicht Toggle. Die FM-1-Buttons reagieren beim Loslassen; bei Toggle würden sie nur jeden zweiten Druck ausführen. SEL gedrückt halten = Shift, langes Halten = Longpress.</div>
+
+<h2>4 · Datei einspielen</h2>
+<div class="good">
+<ol>
+<li><b>Midisuite</b> (PC, von cuvave.com/appdownload — heißt teils auch CubeSuite) öffnen, SMK-25 per USB anschließen.</li>
+<li>Tab <b>Presets</b> → <b>Import Config</b> → <code>FM1-SMK25.mkc</code> wählen.</li>
+<li><b>Speichern/Senden nicht vergessen</b> — sonst fällt der SMK-25 nach Neustart zurück.</li>
+<li>Falls der Import abgelehnt wird (Dateiform ist Community-reverse-engineert): Zuweisungen von Hand nach den Tabellen oben eintragen — genau dieselben Werte.</li>
+</ol>
+</div>
+<p>Der SMK-25 hat 8 Preset-Slots; umschalten am Gerät mit <b>BT + PAD-B halten</b>. Am besten auf einen frei löschbaren Slot legen, damit die Fabrikbelegung erhalten bleibt.</p>
+
+<h2>5 · FX-Regler (optional)</h2>
+<p>CC 0–23 wirken am FM-1 <b>nur auf Kanal 2</b> (FX Channel): 0/4/8/12/16/20 = Effekte an/aus (Filter, Reverb, Delay, Distortion, Chorus, Phaser), 2/3 = Cutoff/Resonance, 6/7 = Reverb Decay/Mix, 9–11 = Delay Feedback/Rate/Mix, 13–15 = Distortion, 17–19 = Chorus, 21–23 = Phaser. Wer die Effekte ab knobeln will: zweiten SMK-25-Preset-Slot auf <b>Kanal 2</b> legen und Knobs 1–8 auf diese CCs mappen. Bitcrush hat keine eigenen CCs — dafür am FM-1 den Bitcrush-Knob-Bank nehmen (dann wirken CC 85–88).</p>
+
+<h2>6 · Troubleshooting</h2>
+<table>
+<tr><th>Symptom</th><th>Ursache/Lösung</th></tr>
+<tr><td>Lautstärke springt beim FX-Knob</td><td>FX Channel = MIDI Channel → auf 2 stellen (oder Ext Ctrl CC7 Vol = Off).</td></tr>
+<tr><td>Pads lösen nur jeden zweiten Druck aus</td><td>Pad-Modus auf Toggle statt Momentan.</td></tr>
+<tr><td>Kein Ton / nichts reagiert</td><td>Kanäle vergleichen: SMK-25 sendet Kanal 1, FM-1 MIDI Channel muss 1 (oder All) sein. Bei Funk: BT Peripherals zeigt verbunden?</td></tr>
+<tr><td>Hüllkurve tut nichts</td><td>Envelope ist je Preset aus — die Attack/Decay-CCs schalten sie beim ersten Drehen automatisch ein; Preset mit SAVE sichern.</td></tr>
+<tr><td>Einstellung weg nach Neustart</td><td>Am FM-1 SAVE drücken; am SMK-25 Config speichern.</td></tr>
+</table>
+</body>
+</html>
