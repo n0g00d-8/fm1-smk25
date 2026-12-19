@@ -1,0 +1,53 @@
+From c25ba6957ed5f367f41eab3777ab6e91875924bb Mon Sep 17 00:00:00 2001
+From: n0g00d-8 <n0g00d-8@users.noreply.github.com>
+Date: Sat, 19 Dec 2026 20:51:21 +0100
+Subject: [PATCH 12/13] =?UTF-8?q?measurement:=20FELUCCA=5FBLE=5FBOND=3D0?=
+ =?UTF-8?q?=20+=20pair=20initiator=20=E2=80=94=20link=20green=20at=2076,71?=
+ =?UTF-8?q?2=20B=20(bond=20config=20saves=200:=20responder=20compiled=20un?=
+ =?UTF-8?q?der=20BLE=5FLL=5FENC=20the=20initiator=20needs);=20ADV=20respon?=
+ =?UTF-8?q?der=20removal=20is=20the=20donor,=20next?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ firmware/bt/bt_seg.c | 11 ++++++++++-
+ 1 file changed, 10 insertions(+), 1 deletion(-)
+
+diff --git a/firmware/bt/bt_seg.c b/firmware/bt/bt_seg.c
+index af2ddc2..128ac32 100644
+--- a/firmware/bt/bt_seg.c
++++ b/firmware/bt/bt_seg.c
+@@ -37,12 +37,14 @@
+ #define BLE_NAME_HEX 0                         /* the name as it is (no " XXXX") */
+ #define BLE_LL_MAX_OCTETS 27u                  /* stock's PDU size, as Melodee (radio-tested) */
+ #define BLE_DIAG 0                             /* (no counters, no console: as Melodee) */
+-#define FELUCCA_BLE_BOND 1                     /* (V10.32) Just Works pairing with bonding, LL encryption: a central that asks
++#define FELUCCA_BLE_BOND 0                     /* (bt-host 2026-12-19) ADV-mode responder bonding OUT: no SMP responder, no bond store — the HOST pairing needs the room */
++                                           /* (V10.32) Just Works pairing with bonding, LL encryption: a central that asks
+                                                 * to pair (Windows, some Macs and Androids) pairs, no PIN */
+ #define FELUCCA_BLE_CENTRAL 3                  /* (bt-host) the central role WITHOUT pairing: the whole of ble_central.c,
+                                                 * ble_gattc.c and the scanner is linked (level 3 = no SMP initiator);
+                                                 * MENU > SYSTEM > BLUETOOTH's HOST connects to a BLE-MIDI device as the
+                                                 * central. A peripheral that asks for security: BLE_CF_NEED_PAIR */
++#define BLE_CEN_PAIR 1
+ #define BLE_SCAN_RING 1u                       /* (bt-host) the scan reports' ring (the main loop drains it each
+                                                 * pass: one is enough, RAM is as tight as the segment) */
+ #define BLE_LL_TX_RING 512u                    /* (bt-host) queued L2CAP frames, stock 1024: 512 B is ~6 s of MIDI at
+@@ -202,6 +204,13 @@ uint32_t bt_seg_host_state(void)
+     return (uint32_t)ble_central_state() | (uint32_t)ble_central_fail() << 4 |
+            (uint32_t)ble_central_code() << 8 | (uint32_t)bs_try << 24;
+ }
++
++/* (bt-host 2026-12-19) the SMP initiator's keys (ble_smp_init.c): the keyboard's bond is NOT kept — like fm1-base's
++ * no-peers build, a HOST link pairs Just Works again every time (a few hundred ms, and no store entry to grow stale) */
++BLE_API void ble_app_central_keys(const struct ble_keys *k)
++{
++    (void)k;
++}
+ uint32_t bt_seg_host_n(void)                    /* (debug 2026-12-19) the scan table's BLE-MIDI entry count */
+ {
+     static uint8_t idx[BLE_SCAN_N];
+-- 
+2.53.0
+

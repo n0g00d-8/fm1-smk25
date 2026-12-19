@@ -1,0 +1,304 @@
+From 3ce04fa3fc2ff97b50df3ba766c4dd5670b12863 Mon Sep 17 00:00:00 2001
+From: n0g00d-8 <n0g00d-8@users.noreply.github.com>
+Date: Sat, 19 Dec 2026 20:36:34 +0100
+Subject: [PATCH 08/13] =?UTF-8?q?Revert=20"bt-host:=20pair=20as=20initiato?=
+ =?UTF-8?q?r=20(Just=20Works)=20=E2=80=94=20the=20SMK25V2=20refused=20plai?=
+ =?UTF-8?q?n=20GATT=20(SCAN!8=20NEED=5FPAIR);=20BTSEG=20grew=20one=20secto?=
+ =?UTF-8?q?r=20into=20the=20free=20flash=20gap=200xFC000..0xFCFFF=20(hal,?=
+ =?UTF-8?q?=20loader,=20packer,=20app.ld=20kept=20in=20step);=20central=20?=
+ =?UTF-8?q?keys=20dropped,=20no=20bond=20kept"?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+This reverts commit 7bdd9206572ac6069bff180c2bb78fc1c7cd9fd5.
+---
+ firmware/app.ld            |  2 +-
+ firmware/bt/bt_seg.c       | 10 ------
+ firmware/hal/fm1_flash.h   |  4 +--
+ firmware/loader/ldr_core.c |  4 +--
+ tools/audio_map.txt        | 73 ++++++++++++++++----------------------
+ tools/build.py             |  2 +-
+ tools/fm1pkg_make.py       |  4 +--
+ 7 files changed, 38 insertions(+), 61 deletions(-)
+
+diff --git a/firmware/app.ld b/firmware/app.ld
+index 3824375..c61866a 100644
+--- a/firmware/app.ld
++++ b/firmware/app.ld
+@@ -30,7 +30,7 @@ MEMORY
+                                                            * buffers moved to LOWBUF): the delay's, the reverbs' and the
+                                                            * chorus's block code in RAM, out of the I-cache the engines share) */
+     NOINIT (rw)  : ORIGIN = 0x01C7C000, LENGTH = 0x3D50
+-    BTSEG  (rx)  : ORIGIN = 0x020E6000, LENGTH = 0x13000  /* (V10.12) flash 0xEA000..0xFCFFF (hal/fm1_flash.h FL_EXT_*): the
++    BTSEG  (rx)  : ORIGIN = 0x020E6000, LENGTH = 0x12000  /* (V10.12) flash 0xEA000..0xFBFFF (hal/fm1_flash.h FL_EXT_*): the
+                                                            * Bluetooth segment, read in place through the plain XIP window */
+     C2SEG  (rx)  : ORIGIN = 0x020C4000, LENGTH = 0x8000   /* (seg2) flash 0xC8000..0xCFFFF (hal/fm1_flash.h FL_SEG2_*): the
+                                                            * second code segment, run in place through the plain XIP
+diff --git a/firmware/bt/bt_seg.c b/firmware/bt/bt_seg.c
+index 175715a..af2ddc2 100644
+--- a/firmware/bt/bt_seg.c
++++ b/firmware/bt/bt_seg.c
+@@ -43,9 +43,6 @@
+                                                 * ble_gattc.c and the scanner is linked (level 3 = no SMP initiator);
+                                                 * MENU > SYSTEM > BLUETOOTH's HOST connects to a BLE-MIDI device as the
+                                                 * central. A peripheral that asks for security: BLE_CF_NEED_PAIR */
+-/* (bt-host 2026-12-19) the keyboard asks for security (SCAN!8 = NEED_PAIR): pair as initiator,
+- * Just Works. The passkey/MITM retry and the RPA search (public-address peer) go in a later step. */
+-#define BLE_CEN_PAIR 1
+ #define BLE_SCAN_RING 1u                       /* (bt-host) the scan reports' ring (the main loop drains it each
+                                                 * pass: one is enough, RAM is as tight as the segment) */
+ #define BLE_LL_TX_RING 512u                    /* (bt-host) queued L2CAP frames, stock 1024: 512 B is ~6 s of MIDI at
+@@ -205,13 +202,6 @@ uint32_t bt_seg_host_state(void)
+     return (uint32_t)ble_central_state() | (uint32_t)ble_central_fail() << 4 |
+            (uint32_t)ble_central_code() << 8 | (uint32_t)bs_try << 24;
+ }
+-
+-/* (bt-host 2026-12-19) the SMP initiator's keys (ble_smp_init.c): the keyboard's bond is NOT kept — like fm1-base's
+- * no-peers build, a HOST link pairs Just Works again every time (a few hundred ms, and no store entry to grow stale) */
+-BLE_API void ble_app_central_keys(const struct ble_keys *k)
+-{
+-    (void)k;
+-}
+ uint32_t bt_seg_host_n(void)                    /* (debug 2026-12-19) the scan table's BLE-MIDI entry count */
+ {
+     static uint8_t idx[BLE_SCAN_N];
+diff --git a/firmware/hal/fm1_flash.h b/firmware/hal/fm1_flash.h
+index 7c4dce1..d1d859b 100644
+--- a/firmware/hal/fm1_flash.h
++++ b/firmware/hal/fm1_flash.h
+@@ -47,10 +47,10 @@ static inline void *fl_far(void *p) { void *volatile q = p; return q; }
+ #define FL_VBANK_LO     0x000E7000u                /* (JIANT 0.6.11, Felucca 1.4.1) the FM6 voice bank (fm6_vbank.c), */
+ #define FL_VBANK_HI     0x000E8000u                /* the sector above (below the stock OTA's VM backup, 0xE8000) */
+ /* (V10.11) 0xE8000..0xE9FFF the stock firmware's VM (the radio's RF trims, its BT address: kept, never written);
+- * 0xEA000..0xFCFFF (76 KiB) reserved for the Bluetooth segment (docs/BLE_FEASIBILITY.md: the BLE stack linked with
++ * 0xEA000..0xFBFFF (72 KiB) reserved for the Bluetooth segment (docs/BLE_FEASIBILITY.md: the BLE stack linked with
+  * JIANT, run from flash there). Nothing of the app writes either: they are outside FL_RANGE_OK below */
+ #define FL_EXT_LO       0x000EA000u
+-#define FL_EXT_HI       0x000FD000u
++#define FL_EXT_HI       0x000FC000u
+ /* (seg2) 0xC8000..0xCFFFF (32 KiB, the first half of the old songs 7-8 / drum sample bank reserve): the second code
+  * segment (src/seg2.c, app.ld C2SEG), cold main-loop code run in place through the plain window as the Bluetooth
+  * segment is; written only by the update loader (firmware/loader). The app never erases or programs it: it is cut out
+diff --git a/firmware/loader/ldr_core.c b/firmware/loader/ldr_core.c
+index 4c3106b..b7e8aca 100644
+--- a/firmware/loader/ldr_core.c
++++ b/firmware/loader/ldr_core.c
+@@ -47,7 +47,7 @@
+ #define LDR_NSEC ((LDR_APP_HI - LDR_APP_LO) >> 12)
+ #define LDR_FL_MAX 0x100000u                    /* flash.bin: at most the 1 MiB part */
+ #define LDR_BT_LO 0xEA000u                      /* (V10.12) the Bluetooth segment (hal/fm1_flash.h FL_EXT_*) */
+-#define LDR_BT_HI 0xFD000u
++#define LDR_BT_HI 0xFC000u
+ #define LDR_BT_TYPE 200u                        /* its UFW entry, "bt.bin" */
+ #define LDR_BT_MAGIC 0x3154424Au                /* "JBT1": its header's first word (firmware/bt/bt_seg.c bt_head) */
+ #define LDR_BT_NSEC ((LDR_BT_HI - LDR_BT_LO) >> 12)
+@@ -267,7 +267,7 @@ static int ldr_session(void)
+         uint8_t r[80];
+         if (s - 0x1000u >= LDR_DATA_LO && s - 0x1000u < LDR_DATA_HI)
+             continue;                                    /* Felucca's store: user data that may look like one */
+-        if (s - 0x1000u >= 0xEA000u && s - 0x1000u < 0xFD000u)
++        if (s - 0x1000u >= 0xEA000u && s - 0x1000u < 0xFC000u)
+             continue;                                    /* (V10.11) the Bluetooth segment: code, never a record */
+         if (ldr_fread(s - 0x100u, r, 80))
+             break;
+diff --git a/tools/audio_map.txt b/tools/audio_map.txt
+index 3c6d8ec..f54a70e 100644
+--- a/tools/audio_map.txt
++++ b/tools/audio_map.txt
+@@ -85,9 +85,7 @@ autosave_poll 528 text autosave_sig proj_pack proj_packed_size project_capture s
+ autosave_sig 414 text as_mix mom_base motion_base_value motion_djf_value
+ bar_cells 718 text cv_rect cv_rrect cv_text_on lz_note seq_src step_accents_of step_lanes_of step_on tsel_p
+ batt_shown 66 text
+-bcen_fail 102 bt
+-bcen_pair 164 bt ble_ll_send
+-bcen_secure 124 bt bcen_pair ble_ll_start_enc
++bcen_fail 96 bt
+ beat_real 38 text
+ beat_samples 48 text
+ being_lines 304 text bg_outline bg_ring bg_sin heat_col
+@@ -105,33 +103,28 @@ ble_att_midi_packet 538 bt att_midi_in bm_emit bm_sx_put
+ ble_ccm_block 62 bt
+ ble_ccm_ctr 82 bt ble_aes128 ble_ccm_block
+ ble_ccm_mic 176 bt ble_aes128 ble_ccm_block
+-ble_central_cancel 80 bt ble_ll_disconnect hw_stop ll_idle
+-ble_central_connect 1242 bt ble_hw_adv_stop hw_adr hw_link_open hw_stop llc_rand32 memcpy
++ble_central_cancel 78 bt ble_ll_disconnect hw_stop ll_idle
++ble_central_connect 1188 bt ble_hw_adv_stop hw_adr hw_link_open hw_stop llc_rand32 memcpy
+ ble_chmap_set 58 bt
+ ble_e_le 60 bt ble_aes128
+-ble_enable 140 bt ble_hw_adv_stop ble_ll_disconnect hw_stop
+-ble_gattc_retry 26 bt gc_send
+-ble_host_connected 218 bt ble_ll_start_enc gc_send
+-ble_host_encrypted 352 bt ble_gattc_retry ble_hw_rand ble_ll_addrs ble_ll_send smp_init_keys_if_done smp_own_irk
+-ble_hw_adv_stop 44 bt hw_stop
++ble_enable 142 bt ble_hw_adv_stop ble_ll_disconnect hw_stop
++ble_host_connected 162 bt gc_send
++ble_hw_adv_stop 48 bt hw_stop
+ ble_hw_rand 56 bt
+ ble_ll_addrs 56 bt
+-ble_ll_conn_update 158 bt llc_update
+-ble_ll_disconnect 136 bt ll_ctrl
+-ble_ll_hw_event_end 2146 bt bcen_fail ble_app_midi_peek ble_gattc_retry ble_ll_disconnect ble_ll_send gc_send ll_close_by ll_ctrl ll_rx_ctrl ll_version_send llc_enc_req llc_update
+-ble_ll_scan 124 bt ble_hw_adv_stop hw_stop ll_adv_start
++ble_ll_conn_update 160 bt llc_update
++ble_ll_disconnect 138 bt ll_ctrl
++ble_ll_hw_event_end 1854 bt bcen_fail ble_app_midi_peek ble_ll_disconnect ble_ll_send gc_send ll_close_by ll_ctrl ll_version_send llc_update
++ble_ll_scan 126 bt ble_hw_adv_stop hw_stop ll_adv_start
+ ble_ll_scan_take 64 bt
+ ble_ll_send 184 bt
+ ble_ll_set_adv_data 56 bt ll_adv_pdu ll_adv_start
+-ble_ll_start_enc 84 bt
+ ble_midi_ready 70 bt
+-ble_scan_add 1038 bt
+-ble_scan_age 90 bt
+-ble_scan_list 94 bt
+-ble_smp_c1 208 bt ble_e_le
+-ble_smp_s1 56 bt ble_e_le
+-ble_wl82_event_irq 1442 bt ble_host_connected ble_ll_hw_event_end cb_channels fm1_ble_event_tail hw_rx_adv_late hw_rx_init hw_rx_scan hw_rx_service ll_conn_begin
+-ble_wl82_rx_irq 1274 bt ble_ccm_ctr ble_ccm_mic hw_adv_find hw_adv_parse hw_rx_adv hw_rx_init hw_rx_scan hw_rx_service ll_close_by
++ble_scan_add 1012 bt
++ble_scan_age 76 bt
++ble_scan_list 88 bt
++ble_wl82_event_irq 1512 bt ble_host_connected ble_ll_hw_event_end cb_channels fm1_ble_event_tail hw_rx_adv_late hw_rx_init hw_rx_scan hw_rx_service ll_conn_begin
++ble_wl82_rx_irq 1302 bt ble_ccm_ctr ble_ccm_mic hw_adv_find hw_adv_parse hw_rx_adv hw_rx_init hw_rx_scan hw_rx_service ll_close_by
+ bm_emit 86 bt att_midi_in
+ bm_sx_put 124 bt att_midi_in
+ bn_on 52 text
+@@ -147,11 +140,11 @@ bt_hw_status 24 text bt_seg_status
+ bt_midi_rx 32 bt fm1_icfg fm1_irq_off fm1_irq_on midi_enqueue
+ bt_seg_enable 152 bt ble_enable ble_ll_scan fm1_ble_irqs_hold
+ bt_seg_host_cancel 20 bt ble_central_cancel fm1_ble_irqs_hold
+-bt_seg_host_go 130 bt ble_central_connect ble_scan_list fm1_ble_irqs_hold
++bt_seg_host_go 126 bt ble_central_connect ble_scan_list fm1_ble_irqs_hold
+ bt_seg_host_n 10 bt
+ bt_seg_host_poll 102 bt ble_ll_scan_take ble_scan_add ble_scan_age
+ bt_seg_host_state 36 bt
+-bt_seg_start 4556 bt ! ble_enable ble_ll_set_adv_data fm1_bbp fm1_bbp_win_rd fm1_bbp_win_wr fm1_ble_irqs_hold fm1_rf_cal_bank fm1_rf_field fm1_rfc_anl_field fm1_rfc_before_187 fm1_rfc_cal_att fm1_rfc_get fm1_rfc_is187 fm1_rfc_lut fm1_rfc_rn_en fm1_rfspi
++bt_seg_start 4616 bt ! ble_enable ble_ll_set_adv_data fm1_bbp fm1_bbp_win_rd fm1_bbp_win_wr fm1_ble_irqs_hold fm1_rf_cal_bank fm1_rf_field fm1_rfc_anl_field fm1_rfc_before_187 fm1_rfc_cal_att fm1_rfc_get fm1_rfc_is187 fm1_rfc_lut fm1_rfc_rn_en fm1_rfspi
+ bt_seg_status 52 bt ble_midi_ready
+ bt_set 66 text memset
+ bt_start 290 text bt_get bt_hw_enable bt_hw_seg bt_seg_start bt_set fm1_adc_read fm1_wdt_feed irq_save memset seg_missing settings_save ui_message
+@@ -570,12 +563,12 @@ fm1_mc_park 96 text fm1_mc_hold
+ fm1_p33_read 68 text fm1__p33_xfer
+ fm1_power_field 80 text fm1__p33_op fm1_p33_read
+ fm1_rf_burst_run 36 ram_text *
+-fm1_rf_cal_bank 52 bt
++fm1_rf_cal_bank 62 bt
+ fm1_rf_field 72 bt
+ fm1_rfc_adc_peak 54 bt fm1_bbp_win_rd fm1_bbp_win_wr
+ fm1_rfc_anl_field 62 bt
+ fm1_rfc_anl_rxdc 82 bt
+-fm1_rfc_before_187 1968 bt fm1_bbp_win_wr fm1_rfc_adc_peak fm1_rfc_anl_rxdc fm1_rfc_cal_att fm1_rfc_cca_for_trim fm1_rfc_dem fm1_rfc_en_set fm1_rfc_get fm1_rfc_loop_test fm1_rfc_phy_rst fm1_rfc_tx_set fm1_rfc_vga_gain
++fm1_rfc_before_187 1992 bt fm1_bbp_win_wr fm1_rfc_adc_peak fm1_rfc_anl_rxdc fm1_rfc_cal_att fm1_rfc_cca_for_trim fm1_rfc_dem fm1_rfc_en_set fm1_rfc_get fm1_rfc_loop_test fm1_rfc_phy_rst fm1_rfc_tx_set fm1_rfc_vga_gain
+ fm1_rfc_cal_att 92 bt
+ fm1_rfc_cca_for_trim 86 bt fm1_bbp fm1_bbp_win_rd fm1_bbp_win_wr
+ fm1_rfc_dem 242 bt fm1_bbp_win_rd fm1_bbp_win_wr
+@@ -699,7 +692,7 @@ gbass_root 50 text gtone
+ gbass_tone 80 bt giv
+ gc_descs 66 bt
+ gc_req_range 56 bt
+-gc_send 100 bt ble_ll_send
++gc_send 102 bt ble_ll_send
+ gch 30 text gr
+ gchord 24 text gci
+ gchord_at 894 text gchord giv gtone
+@@ -909,19 +902,19 @@ hum_pm 26 text hum_rnd
+ hum_rnd 24 text
+ hw_adr 32 bt
+ hw_adv_buffer 70 bt
+-hw_adv_find 134 bt hw_adv_parse
+-hw_adv_parse 300 bt
+-hw_adv_program 498 bt hw_adv_buffer hw_link_open
++hw_adv_find 136 bt hw_adv_parse
++hw_adv_parse 302 bt
++hw_adv_program 504 bt hw_adv_buffer hw_link_open
+ hw_freq 48 bt
+-hw_init_take 218 bt
++hw_init_take 222 bt
+ hw_link_open 342 bt hw_stop
+-hw_rx_adv 992 bt ble_chmap_set ble_host_connected cb_channels hw_adv_parse hw_adv_program hw_rx_wipe ll_conn_begin ll_params_ok
++hw_rx_adv 984 bt ble_chmap_set ble_host_connected cb_channels hw_adv_parse hw_adv_program hw_rx_wipe ll_conn_begin ll_params_ok
+ hw_rx_adv_late 110 bt hw_adv_find hw_adv_parse hw_rx_adv
+ hw_rx_init 84 bt hw_init_take
+ hw_rx_scan 128 bt hw_scan_take
+-hw_rx_service 6108 bt att_len att_range att_uuid16 bcen_fail bcen_secure ble_app_state ble_att_midi_packet ble_ccm_ctr ble_ccm_mic ble_gattc_retry ble_hw_rand ble_ll_conn_update ble_ll_send ble_ll_start_enc ble_smp_s1 gc_descs gc_req_range gc_send hw_rx_adv_late ll_close_by ll_rx_ctrl sig_conn_params sig_send smp_c1 smp_init_fail smp_init_keys_if_done
++hw_rx_service 7028 bt att_len att_range att_uuid16 bcen_fail ble_aes128 ble_app_state ble_att_midi_packet ble_ccm_ctr ble_ccm_mic ble_chmap_set ble_e_le ble_hw_rand ble_ll_addrs ble_ll_conn_update ble_ll_send gc_descs gc_req_range gc_send hw_rx_adv_late ll_close_by ll_ctrl ll_features ll_lengths ll_params_ok ll_reject ll_version_send memcpy sig_conn_params sig_send smp_c1
+ hw_rx_wipe 56 bt
+-hw_scan_take 390 bt ble_hw_rand
++hw_scan_take 394 bt ble_hw_rand
+ hw_stop 132 bt
+ init_sound_of 202 text fm6_set_patch fm6_unpack load_begin load_end set_engine_of trk_engp vel_at_route
+ ink_in 28 text text_ink
+@@ -1009,19 +1002,16 @@ live_rec_sel 62 text seq_counting
+ live_swap 68 text trk_index
+ ll_adv_pdu 66 bt
+ ll_adv_start 84 bt hw_adv_program memcpy
+-ll_close_by 262 bt ble_app_state ble_hw_adv_stop
+-ll_conn_begin 216 bt
++ll_close_by 198 bt ble_app_state ble_hw_adv_stop
++ll_conn_begin 218 bt
+ ll_ctrl 92 bt
+ ll_features 56 bt ll_ctrl
+ ll_idle 30 bt ll_adv_start
+ ll_lengths 154 bt
+ ll_params_ok 48 bt
+ ll_reject 56 bt ll_ctrl
+-ll_rx_ctrl 2138 bt ble_aes128 ble_chmap_set ble_host_encrypted ble_hw_rand ble_ll_conn_update ll_close_by ll_ctrl ll_features ll_lengths ll_params_ok ll_reject ll_version_send llc_enc_failed llc_enc_req memcpy
+ ll_scan_start 462 bt hw_link_open
+ ll_version_send 66 bt ll_ctrl
+-llc_enc_failed 104 bt bcen_pair
+-llc_enc_req 176 bt ble_hw_rand ll_ctrl
+ llc_rand32 44 bt ble_hw_rand
+ llc_update 244 bt ll_ctrl llc_rand32 memcpy
+ lm_hits 30 text
+@@ -1640,10 +1630,7 @@ slicer_bus_tr 96 text sl_enter sl_seg_tr slicer_on
+ slicer_drop 26 text
+ slicer_fx 32 text slicer_on
+ slicer_on 50 text
+-smp_c1 86 bt ble_ll_addrs ble_smp_c1
+-smp_init_fail 94 bt bcen_fail ble_ll_send
+-smp_init_keys_if_done 274 bt ble_hw_rand ble_ll_addrs ble_ll_send smp_own_irk
+-smp_own_irk 64 bt ble_aes128 ble_ll_addrs
++smp_c1 238 bt ble_e_le ble_ll_addrs
+ snd_own 64 text snd_sig
+ snd_sig 122 text param_kept
+ soft_knee 90 text
+diff --git a/tools/build.py b/tools/build.py
+index 98112b0..ef0059b 100644
+--- a/tools/build.py
++++ b/tools/build.py
+@@ -798,7 +798,7 @@ def build_app():
+ 
+ 
+ # (V10.12) the Bluetooth segment (firmware/bt/bt_seg.c, app.ld BTSEG): what the update loader writes at 0xEA000
+-BT_BASE, BT_END, BT_HEAD, BT_MAGIC, BT_WANT = 0xEA000, 0xFD000, 32, 0x3154424A, 0x544E5742
++BT_BASE, BT_END, BT_HEAD, BT_MAGIC, BT_WANT = 0xEA000, 0xFC000, 32, 0x3154424A, 0x544E5742
+ 
+ 
+ def bt_segment(img, symv):
+diff --git a/tools/fm1pkg_make.py b/tools/fm1pkg_make.py
+index caa3a58..815f72b 100755
+--- a/tools/fm1pkg_make.py
++++ b/tools/fm1pkg_make.py
+@@ -147,7 +147,7 @@ def flash_image(app, key):
+             entry(0xFFFF, 0x93000, 352256, 0x12, 0x80, 0, bytes.fromhex("564d00ffffffffffffffffff00800000")),
+             entry(0xFFFF, 0, FLASH_SIZE, 0x92, 0x82, 0, bytes.fromhex("5052435400ffffffffffffff434f4445")),
+             entry(0xFFFF, 0xE9000, 0x1000, 0x92, 0x80, 0, bytes.fromhex("4254494600ffffffffffffff4155544f")),
+-            entry(0xFFFF, 0xEA000, 0x13000, 0x92, 0x81, 1, "USR")]
++            entry(0xFFFF, 0xEA000, 0x12000, 0x92, 0x81, 1, "USR")]
+     area[32:32 + len(b"".join(ents))] = b"".join(ents)
+     area[0:32] = entry(crc16(area[32:blk]), 0x02000120, blk, 0x83, 0xFF, 0, "app_area_head")
+     # nested cfg directory right after the block: SDK default EQ table
+@@ -170,7 +170,7 @@ def flash_image(app, key):
+ # two finds them where they were). Felucca's update loader (firmware/loader/ldr_core.c) writes it at flash 0xEA000
+ # (FL_EXT_LO, plain: the XIP window from 0x93000 up is unencrypted) after the app area; the app checks it before use
+ BT_TYPE = 200
+-BT_BASE, BT_END, BT_MAGIC = 0xEA000, 0xFD000, 0x3154424A
++BT_BASE, BT_END, BT_MAGIC = 0xEA000, 0xFC000, 0x3154424A
+ 
+ 
+ def FM1_XIP(off):
+-- 
+2.53.0
+

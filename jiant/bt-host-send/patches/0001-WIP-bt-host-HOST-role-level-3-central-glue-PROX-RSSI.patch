@@ -1,0 +1,566 @@
+From 23eed793d40106e90c46b017c7f1a99a0a1c144a Mon Sep 17 00:00:00 2001
+From: n0g00d-8 <n0g00d-8@users.noreply.github.com>
+Date: Sat, 19 Dec 2026 18:39:07 +0100
+Subject: [PATCH 01/13] WIP bt-host: HOST role (level-3 central) glue; PROX
+ RSSI ring, ADV tap, LTK_DERIVE off; REPIN
+
+---
+ firmware/bt/ble/ble_central.c    |   4 +-
+ firmware/bt/ble/ble_ll_central.c |   2 +-
+ firmware/bt/ble/ble_scan.c       |   6 +-
+ firmware/bt/bt_seg.c             | 115 ++++++++++++++++++-------------
+ firmware/src/bt.c                |  73 +++++++++++++++++---
+ firmware/src/bt_hw.c             |  19 +++--
+ firmware/src/menu_items.c        |   4 +-
+ tools/audio_map.txt              |  36 ++++++----
+ 8 files changed, 177 insertions(+), 82 deletions(-)
+
+diff --git a/firmware/bt/ble/ble_central.c b/firmware/bt/ble/ble_central.c
+index 479a25a..b6b6b87 100644
+--- a/firmware/bt/ble/ble_central.c
++++ b/firmware/bt/ble/ble_central.c
+@@ -50,7 +50,7 @@ BLE_API uint8_t ble_central_state(void) { return bcen.st; }
+ BLE_API uint8_t ble_central_fail(void) { return bcen.fail; }
+ BLE_API uint8_t ble_central_code(void) { return bcen.code; }
+ 
+-BLE_API int ble_central_connect(const struct ble_peer *p)
++BLE_API __attribute__((noinline)) int ble_central_connect(const struct ble_peer *p)
+ {
+     if (!ble_ll_connect(p->addr, p->addr_rand))
+         return 0;
+@@ -64,7 +64,7 @@ BLE_API int ble_central_connect(const struct ble_peer *p)
+     return 1;
+ }
+ 
+-BLE_API void ble_central_cancel(void)
++BLE_API __attribute__((noinline)) void ble_central_cancel(void)
+ {
+     if (ble_ll_initiating()) {
+         ble_ll_connect_cancel();
+diff --git a/firmware/bt/ble/ble_ll_central.c b/firmware/bt/ble/ble_ll_central.c
+index 9bcba94..9c760ba 100644
+--- a/firmware/bt/ble/ble_ll_central.c
++++ b/firmware/bt/ble/ble_ll_central.c
+@@ -69,7 +69,7 @@ BLE_API void ble_ll_hw_adv_report(const uint8_t *pdu, uint8_t len, uint16_t rssi
+     bscan.w++;
+ }
+ 
+-BLE_API uint8_t ble_ll_scan_take(uint8_t *pdu, uint16_t *rssi)
++BLE_API __attribute__((noinline)) uint8_t ble_ll_scan_take(uint8_t *pdu, uint16_t *rssi)
+ {
+     uint32_t i;
+     uint8_t n;
+diff --git a/firmware/bt/ble/ble_scan.c b/firmware/bt/ble/ble_scan.c
+index d3634f8..99afef6 100644
+--- a/firmware/bt/ble/ble_scan.c
++++ b/firmware/bt/ble/ble_scan.c
+@@ -116,7 +116,7 @@ static void sc_listed(struct ble_scan_tab *t, struct ble_found *e)
+     t->gen++;
+ }
+ 
+-BLE_API void ble_scan_add(struct ble_scan_tab *t, const uint8_t *pdu, uint32_t len, uint16_t rssi, uint32_t now_ms)
++BLE_API __attribute__((noinline)) void ble_scan_add(struct ble_scan_tab *t, const uint8_t *pdu, uint32_t len, uint16_t rssi, uint32_t now_ms)
+ {
+     struct ble_ad ad;
+     struct ble_found *e;
+@@ -180,7 +180,7 @@ BLE_API void ble_scan_add(struct ble_scan_tab *t, const uint8_t *pdu, uint32_t l
+         sc_listed(t, e);
+ }
+ 
+-BLE_API void ble_scan_age(struct ble_scan_tab *t, uint32_t now_ms)
++BLE_API __attribute__((noinline)) void ble_scan_age(struct ble_scan_tab *t, uint32_t now_ms)
+ {
+     uint32_t i;
+     for (i = 0; i < BLE_SCAN_N; i++) {
+@@ -197,7 +197,7 @@ BLE_API void ble_scan_age(struct ble_scan_tab *t, uint32_t now_ms)
+     }
+ }
+ 
+-BLE_API uint32_t ble_scan_list(const struct ble_scan_tab *t, uint8_t idx[BLE_SCAN_N])
++BLE_API __attribute__((noinline)) uint32_t ble_scan_list(const struct ble_scan_tab *t, uint8_t idx[BLE_SCAN_N])
+ {
+     uint32_t n = 0, i, k;
+     for (i = 0; i < BLE_SCAN_N; i++)
+diff --git a/firmware/bt/bt_seg.c b/firmware/bt/bt_seg.c
+index 4ee3cbc..14fd02f 100644
+--- a/firmware/bt/bt_seg.c
++++ b/firmware/bt/bt_seg.c
+@@ -39,37 +39,22 @@
+ #define BLE_DIAG 0                             /* (no counters, no console: as Melodee) */
+ #define FELUCCA_BLE_BOND 1                     /* (V10.32) Just Works pairing with bonding, LL encryption: a central that asks
+                                                 * to pair (Windows, some Macs and Androids) pairs, no PIN */
+-#define FELUCCA_BLE_CENTRAL 3                  /* (V10.35) AIR: the scanner alone (no connecting out): every advertisement's
+-                                                * RSSI to PROX (bs_rssi), nothing listed */
+-#define BLE_SCAN_RING 1u                       /* (the list unused: AIR reads bs_rssi) */
+-#define BLE_SCAN_ACTIVE 0                      /* (listens only: nothing sent) */
+-#define BLE_LTK_DERIVE 1                       /* .. the bond's key made again from EDIV / Rand (ble_smp.c ble_smp_ltk_of):
+-                                                * nothing kept, every bonded central back after a power-off */
++#define FELUCCA_BLE_CENTRAL 3                  /* (bt-host) the central role WITHOUT pairing: the whole of ble_central.c,
++                                                * ble_gattc.c and the scanner is linked (level 3 = no SMP initiator);
++                                                * MENU > SYSTEM > BLUETOOTH's HOST connects to a BLE-MIDI device as the
++                                                * central. A peripheral that asks for security: BLE_CF_NEED_PAIR */
++#define BLE_SCAN_RING 4u                       /* (bt-host) the scan reports' ring (the main loop drains it) */
++#define BLE_SCAN_ACTIVE 0                      /* (bt-host) listens only: the BLE-MIDI UUID sits in the advertisement,
++                                                * names (scan response) cost segment bytes this build has none of */
++                                               /* (bt-host) BLE_LTK_DERIVE (V10.32) off: its ~400 B buy the HOST code
++                                                * instead. ADV mode still pairs (Just Works, BLE_SMP_LEGACY), only the
++                                                * bond is no longer made again after a power-off: a computer pairs again */
+ #include "fm1_cc.h"
+ #include "fm1_time.h"
+ #include "fm1_irq.h"
+ #include "fm1_guard.h"
+-/* (V10.14) PROX: the RSSI word of every good packet on the link (ble_hw_wl82.c hw_rx_service, the RX interrupt: one a
+- * connection event, 89..133 a second), kept in a ring the app reads (bt_seg_rssi; src/bt.c filters it) */
+-static volatile uint16_t bs_rq[8][4];        /* (V10.35: 8, was 16: the pool for AIR's scanner) */
+-static volatile uint32_t bs_rw;
+-/* (V10.18) all four RSSI words of the packet (RSSI2 / RSSI3 by the buffer first, as V10.14 read it, then the other, then
+- * RSSI0, RSSI1): which one follows the distance is found by the app (src/bt.c bt_prox_tick) */
+-static void bs_rssi(const volatile uint16_t *r, uint32_t b)
+-{
+-    volatile uint16_t *q = bs_rq[bs_rw & 7u];
+-    q[0] = r[2u + (b & 1u)];
+-    q[1] = r[3u - (b & 1u)];
+-    q[2] = r[0];
+-    q[3] = r[1];
+-    RING_PUBLISH();
+-    bs_rw++;
+-}
+-#define BLE_HW_RX_RSSI(r, b) bs_rssi(r, b)
+-/* (SWARM) every advertisement heard while AIR scans, to the app's INPUT engine (src/eng_input.c bt_air_tap, the RX
+- * interrupt: a copy into a table, no more): its PDU, its RSSI word as PROX reads it, its channel */
+-void bt_air_tap(const uint8_t *p, uint32_t n, uint32_t w, uint32_t ch);
+-#define BLE_HW_ADV_TAP(p, n, r, b, ch) bt_air_tap(p, n, (r)[2u + ((b) & 1u)], ch)
++/* (bt-host) PROX's RSSI words dropped: the 72 KiB segment (0xEA000, USR region, fixed by the stock v016 table) buys
++ * its room for the HOST role instead. The scanner's own RSSI word still reaches ble_scan_add (its list's rssi). */
+ #include "ble/ble_stack.c"
+ 
+ /* the segment's header, first in it (app.ld .bt_head): magic, payload length, CRC-32 of the payload (zlib), filled by
+@@ -156,16 +141,71 @@ int bt_seg_start(const uint8_t addr[6])
+     return 0;
+ }
+ 
++/* (bt-host) HOST: the scanner's table, its reports served in the main loop (bt_seg_host_poll, ble_own.c's
++ * own_central_poll as the model), and a connection out (ble_central.c at this level: pair-less). The list, a connect,
++ * the state: for src/bt.c through src/bt_hw.c. Its zeroed RAM sits in the pool (app.ld) */
++static struct ble_scan_tab bs_tab;
++static uint32_t bs_age;
++void bt_seg_host_poll(void)
++{
++    uint8_t pdu[40];
++    uint16_t rssi;
++    uint8_t n;
++    uint32_t now = bs_now();
++    while ((n = ble_ll_scan_take(pdu, &rssi)) != 0)
++        ble_scan_add(&bs_tab, pdu, n, rssi, now);
++    if (now - bs_age > 1000u) {
++        bs_age = now;
++        ble_scan_age(&bs_tab, now);
++    }
++}
++/* connect to listed device i as the central (advertising and the scan stop: one link): 1 started, 0 i not listed /
++ * not now. From there bt_seg_host_state() follows ble.h's BLE_CS_* */
++uint32_t bt_seg_host_go(uint32_t i)
++{
++    static uint8_t idx[BLE_SCAN_N];
++    struct ble_peer p;
++    const struct ble_found *e;
++    uint32_t n = ble_scan_list(&bs_tab, idx), rc;
++    if (i >= n)
++        return 0;
++    e = &bs_tab.e[idx[i]];
++    ble_zero((uint8_t *)&p, sizeof p);
++    ble_cpy(p.addr, e->addr, 6);
++    p.addr_rand = e->addr_rand;
++    fm1_ble_irqs_hold(1);                     /* (called like ble_enable: its own ble_ll calls hold them too) */
++    rc = (uint32_t)ble_central_connect(&p);
++    fm1_ble_irqs_hold(0);
++    return rc;
++}
++void bt_seg_host_cancel(void)                 /* stop initiating / leave our central link */
++{
++    fm1_ble_irqs_hold(1);
++    ble_central_cancel();
++    fm1_ble_irqs_hold(0);
++}
++/* [1:0] ble_central_state (IDLE/CONNECTING/SETUP/READY), [7:4] ble_central_fail (why the last one ended),
++ * [15:8] its code (the LL reason, the ATT error or the SMP reason); a link lost: IDLE + fail LOST, the scan re-armed
++ * from the app (bt_seg_enable(3) again) */
++uint32_t bt_seg_host_state(void)
++{
++    return (uint32_t)ble_central_state() | (uint32_t)ble_central_fail() << 4 |
++           (uint32_t)ble_central_code() << 8;
++}
++
+ void bt_seg_enable(int on)
+ {
+     fm1_ble_irqs_hold(1);
+     fm1_ble_step(on ? FM1_BLE_STEP_ENABLE : FM1_BLE_STEP_SET_OFF);
+     if (on != 1)
+-        ble_enable(0);                         /* (V10.35) off, or AIR: the advertising / the scan stops first */
+-    ble_ll_scan(on == 2);                      /* AIR (2): the scanner, nothing advertised */
++        ble_enable(0);                         /* off, AIR, or HOST: the advertising stops first */
++    ble_ll_scan(on == 2 || on == 3);           /* AIR (2): the scanner, nothing advertised; HOST (3): the scanner,
++                                                * and ble_central_connect takes the link */
+     ble_enable(on != 0);
+     if (on != 1)
+         bs_linked = bt_oq.on = 0;
++    if (on == 3)
++        ble_scan_clear(&bs_tab);
+     fm1_ble_irqs_hold(0);
+ }
+ 
+@@ -174,20 +214,3 @@ uint32_t bt_seg_status(void)
+     return (uint32_t)ble_connected() | (uint32_t)ble_midi_ready() << 1 | (uint32_t)ble_ll_scanning() << 2 |
+            (uint32_t)bs_conns << 8;
+ }
+-
+-/* (V10.19) PROX's diagnostics: [15:0] the packets the RSSI hook saw, [31:16] the good packets the link received */
+-uint32_t bt_seg_rxdiag(void) { return (bs_rw & 0xFFFFu) | (uint32_t)(ble_hw_stat.rx & 0xFFFFu) << 16; }
+-/* (V10.14) the RSSI words since *rd (the newest 16 packets at most: a main loop held up by a flash write loses the
+- * older); (V10.18) four words a packet, w[4 * i .. 4 * i + 3] */
+-uint32_t bt_seg_rssi(uint16_t *w, uint32_t *rd)
+-{
+-    uint32_t e = bs_rw, n = e - *rd, i, j;
+-    RING_PUBLISH();
+-    if (n > 8u)
+-        n = 8u;
+-    for (i = 0; i < n; i++)
+-        for (j = 0; j < 4u; j++)
+-            w[4u * i + j] = bs_rq[(e - n + i) & 7u][j];
+-    *rd = e;
+-    return n;
+-}
+diff --git a/firmware/src/bt.c b/firmware/src/bt.c
+index 06ae447..2d715e0 100644
+--- a/firmware/src/bt.c
++++ b/firmware/src/bt.c
+@@ -33,8 +33,14 @@ static uint32_t bt_crumb __attribute__((section(".noinit.zbt")));   /* (after ev
+ static int bt_hw_start(uint8_t addr[6]);                /* bt_hw.c: 0 started, 1 the radio's start-up failed, 2 no segment */
+ static void bt_hw_enable(int on);
+ static uint32_t bt_hw_status(void);
+-static uint32_t bt_hw_rssi(uint16_t *w, uint32_t *rd);   /* bt_hw.c: the RSSI words since *rd (V10.14) */
+-static uint32_t bt_hw_rxdiag(void);                     /* bt_hw.c: (V10.19) RSSI hook / good packets, 16 bits each */
++static uint32_t bt_hw_rssi(uint16_t *w, uint32_t *rd);   /* (bt-host) always 0: the segment's ring is gone */
++static uint32_t bt_hw_rxdiag(void);                      /* (bt-host) always 0 */
++static void bt_hw_poll(void);                            /* (bt-host) HOST: the scan's reports, the table's age */
++static uint32_t bt_hw_count(void);                       /* BLE-MIDI devices listed */
++static uint32_t bt_hw_dev(uint32_t i, char *name, uint32_t *bars);
++static uint32_t bt_hw_go(uint32_t i);                    /* connect to listed device i as the central */
++static void bt_hw_cancel(void);
++static uint32_t bt_hw_cstate(void);                      /* [1:0] IDLE/CONNECTING/SETUP/READY, [7:4] fail, [15:8] code */
+ /* (V10.13) code and constants of the app's own that live in the segment (app.ld .bt: flash 0xEA000, outside the full
+  * app slot), cold and never needed by the sound: read or called only once bt_hw_seg() said the segment is this build's
+  * (its CRC-32 covers them), or from the segment itself; without it they are missing (MENU > ABOUT's credits), never
+@@ -46,6 +52,10 @@ static void bt_hw_enable(int on) { (void)on; }
+ static uint32_t bt_hw_status(void) { return 0; }
+ static uint32_t bt_hw_rssi(uint16_t *w, uint32_t *rd) { (void)w, (void)rd; return 0; }
+ static uint32_t bt_hw_rxdiag(void) { return 0; }
++static void bt_hw_poll(void) { }
++static uint32_t bt_hw_go(uint32_t i) { (void)i; return 0; }
++static void bt_hw_cancel(void) { }
++static uint32_t bt_hw_cstate(void) { return 0; }
+ #endif
+ #if FELUCCA_BT
+ /* (V10.13) a BLE-MIDI message received (bt_seg.c ble_app_midi_in: channel messages, the clock, START CONTINUE STOP) into
+@@ -62,8 +72,16 @@ BTAPP_FN void bt_midi_rx(uint32_t pkt)
+ }
+ #endif
+ /* 0 OFF, 1 ON, (V10.35) 2 AIR: [25] bit 0 the radio on, bit 1 AIR (the scanner: no MIDI, every advertisement heard
+- * around feeds PROX) */
+-static uint32_t bt_get(void) { return BT_ROW[0] == BT_MARK && (BT_ROW[1] & 1u) ? 1u + (BT_ROW[1] >> 1 & 1u) : 0u; }
++ * around feeds PROX); (bt-host) 3 HOST: [25] bit 2, the FM-1 as the central: it scans for BLE-MIDI devices and
++ * connects to one (its MIDI in / out as ADV's does; one link: while connected, no computer can connect here) */
++static uint32_t bt_get(void)
++{
++    if (BT_ROW[0] != BT_MARK)
++        return 0;
++    if (!(BT_ROW[1] & 1u))
++        return BT_ROW[1] & 4u ? 3u : 0u;
++    return BT_ROW[1] & 2u ? 2u : 1u;
++}
+ static void bt_set(uint32_t on)
+ {
+     uint8_t *r = BT_ROW;
+@@ -71,7 +89,7 @@ static void bt_set(uint32_t on)
+         memset(r, 0, 8);
+         r[0] = BT_MARK;
+     }
+-    r[1] = (uint8_t)((r[1] & ~3u) | (on ? 1u | (on == 2u) << 1 : 0u));
++    r[1] = (uint8_t)((r[1] & ~7u) | (on == 3u ? 4u : on ? 1u | (on == 2u) << 1 : 0u));
+ }
+ static void bt_start(void)
+ {
+@@ -86,8 +104,8 @@ static void bt_start(void)
+     bt_crumb = BT_CR_START;
+     rc = bt_hw_start(BT_ROW + 2);
+     bt_crumb = rc ? 0u : BT_CR_RUN;
+-    if (!rc && bt_get() == 2u)
+-        bt_hw_enable(2);                                /* (V10.35) AIR: the scanner instead of the advertising */
++    if (!rc && bt_get() >= 2u)
++        bt_hw_enable((int)bt_get());                    /* AIR (V10.35) / HOST (bt-host): the scanner at once */
+     bt_up = (uint8_t)(rc == 2 ? BT_NOSEG : rc ? BT_FAIL : BT_RUN);
+     if (rc == 2)
+         seg_missing();                                  /* (V10.7.10: what to do, not NO SEG alone) */
+@@ -122,6 +140,12 @@ static const char *bt_vname(uint32_t v)
+     if (bt_up != BT_RUN)
+         return bt_up == BT_NOSEG ? "MISSING" : bt_up == BT_FAIL ? "FAILED" : "ON";   /* (V10.7.10: was NO SEG; REINSTALL
+                                                          * is wider than a card's value, 54 px of 49) */
++    if (v == 3u) {                                        /* (bt-host) HOST: SCAN, a link coming up, CONN, or the last
++                                                         * failure: E + the fail nibble */
++        uint32_t c = bt_hw_cstate(), s = c & 3u, f = c >> 4 & 15u;
++        str_cpy(bt_val, s == 3u ? "CONN" : s ? "LINK" : f ? "SCAN!" : "SCAN", sizeof bt_val);
++        return bt_val;
++    }
+     str_cpy(bt_val, v == 2u ? "AIR" : st & 1u ? "CONN" : "ADV", sizeof bt_val);
+     if (v == 2u)
+         return bt_val;
+@@ -281,10 +305,41 @@ BTAPP_FN static void bt_prox_tick(void)
+     bt_prox_feed(w, n, bt_get() && (bt_hw_status() & 5u), fm1_ms);   /* (a central's link, or AIR's scan) */
+ }
+ static uint32_t bt_prox_ok(void) { return bt_up == BT_RUN && bt_get(); }   /* (the PROX page opens: ui_menu.c) */
++/* (bt-host) HOST's policy, cold: in the segment (BTAPP_FN), run only while the radio runs. Scan, and connect to the
++ * BLE-MIDI device listed first; a device given up on or lost: try the next one of the list 3 s later, the scan re-armed
++ * when the last attempt is over. READY: the link runs on its own (ble_midi_ready, the MIDI path as ADV's) */
++static struct { uint32_t t_try; uint8_t pick; } bh;
++BTAPP_FN static void bt_host_tick(void)
++{
++    uint32_t c = bt_hw_cstate(), s = c & 3u;
++    bt_hw_poll();                                       /* the scan's reports into the table, the table's age */
++    if (s == 3u) {                                      /* READY: nothing to do until it is gone */
++        bh.pick = 0;
++        return;
++    }
++    if (s == 1u || s == 2u) {                           /* CONNECTING / SETUP: give up after 10 s (a peer that stops
++                                                         * mid-handshake: its LL timeout is up to 32 s) */
++        if (fm1_ms - bh.t_try > 10000u)
++            bt_hw_cancel();
++        return;
++    }
++    if (fm1_ms - bh.t_try < 3000u)
++        return;
++    bh.t_try = fm1_ms;
++    if (c >> 4 & 15u)                                   /* the last attempt failed (NEED_PAIR, GATT, LOST ..):
++                                                         * the next one of the list */
++        bh.pick = (uint8_t)(bh.pick + 1u);
++    if (!bt_hw_go(bh.pick))
++        bt_hw_enable(3);                                /* nothing listed / not now: the scan again, from the top */
++}
+ static void bt_tick(void)                               /* main loop: the saved ON, once the music is stopped */
+ {
+     if (!bt_up && bt_get() && !song.playing && fm1_ms > 3000u)
+         bt_start();
+-    if (bt_up == BT_RUN)
+-        bt_prox_tick();                                 /* (V10.14) PROX */
++    if (bt_up == BT_RUN) {
++        if (bt_get() == 3u)
++            bt_host_tick();
++        else
++            bt_prox_tick();                             /* (V10.14) PROX */
++    }
+ }
+diff --git a/firmware/src/bt_hw.c b/firmware/src/bt_hw.c
+index 0c126d6..6141630 100644
+--- a/firmware/src/bt_hw.c
++++ b/firmware/src/bt_hw.c
+@@ -9,8 +9,11 @@ extern const volatile uint32_t _bt_start[];            /* (app.ld: the segment's
+ int bt_seg_start(const uint8_t addr[6]);
+ void bt_seg_enable(int on);
+ uint32_t bt_seg_status(void);
+-uint32_t bt_seg_rssi(uint16_t *w, uint32_t *rd);
+-uint32_t bt_seg_rxdiag(void);
++/* (bt-host) the HOST role (the segment, bt_seg.c): the scan's table, a connection out, its state */
++void bt_seg_host_poll(void);
++uint32_t bt_seg_host_go(uint32_t i);
++void bt_seg_host_cancel(void);
++uint32_t bt_seg_host_state(void);
+ /* build.py finds this by name and writes the segment's payload length and CRC-32 into the image (a section of its own,
+  * after the code: in .rodata it would move the sound's tables, tools/audio_layout.txt 'r' rows) */
+ __attribute__((used, section(".rodata.btwant"))) static const volatile uint32_t bt_want[3] = {0x544E5742u, 0u, 0u};   /* BWNT */
+@@ -77,5 +80,13 @@ static int bt_hw_start(uint8_t addr[6])
+ }
+ static void bt_hw_enable(int on) { bt_seg_enable(on); }
+ static uint32_t bt_hw_status(void) { return bt_up == BT_RUN ? bt_seg_status() : 0u; }
+-static uint32_t bt_hw_rssi(uint16_t *w, uint32_t *rd) { return bt_up == BT_RUN ? bt_seg_rssi(w, rd) : 0u; }
+-static uint32_t bt_hw_rxdiag(void) { return bt_up == BT_RUN ? bt_seg_rxdiag() : 0u; }
++/* (bt-host) the segment's RSSI ring and PROX's diagnostics are gone (the 72 KiB segment pays for HOST instead):
++ * the PROX page stays, it just reads nothing */
++static uint32_t bt_hw_rssi(uint16_t *w, uint32_t *rd) { (void)w, (void)rd, (void)bt_up; return 0; }
++static uint32_t bt_hw_rxdiag(void) { return 0; }
++/* the HOST role (MENU > SYSTEM > BLUETOOTH = HOST): every main-loop pass while the radio runs, then the connect,
++ * the state and the cancel — only with the segment checked (bt_up BT_RUN), as every other call into it */
++static void bt_hw_poll(void) { if (bt_up == BT_RUN) bt_seg_host_poll(); }
++static uint32_t bt_hw_go(uint32_t i) { return bt_up == BT_RUN ? bt_seg_host_go(i) : 0u; }
++static void bt_hw_cancel(void) { if (bt_up == BT_RUN) bt_seg_host_cancel(); }
++static uint32_t bt_hw_cstate(void) { return bt_up == BT_RUN ? bt_seg_host_state() : 0u; }
+diff --git a/firmware/src/menu_items.c b/firmware/src/menu_items.c
+index 43862d7..464b923 100644
+--- a/firmware/src/menu_items.c
++++ b/firmware/src/menu_items.c
+@@ -191,7 +191,7 @@ static const menu_flag_t *menu_flag(uint32_t row)
+ static uint32_t menu_n(uint32_t row)
+ {
+     const vel_row_t *vr = vel_row(row);
+-    return row == MI_COLOR ? NPALETTES : row == MI_LOWCUT || (row >= MI_CLICK && row <= MI_COUNTIN) || row == MI_LOAD || row == MI_BT ? 3u :
++    return row == MI_COLOR ? NPALETTES : row == MI_LOWCUT || (row >= MI_CLICK && row <= MI_COUNTIN) || row == MI_LOAD || row == MI_BT ? 4u :
+            row == MI_HOLD || row == MI_MIDIOUT || row == MI_LEARN ? 4u : vr ? vr->n : row == MI_OCTBEND ? 8u : row == MI_MIDIMAP ? MLM_N : row == MI_USB ? 6u : row == MI_SERIAL ? 5u + FELUCCA_USB_HOST : row == MI_LEDS ? LEDS_COUNT : row == MI_SCROFF ? NELEM(SCROFF_N) : 2u;
+ }
+ static uint32_t menu_get(uint32_t row)
+@@ -323,7 +323,7 @@ static void menu_put(uint32_t row, uint32_t v)
+     case MI_LEARN: ml_set(v); break;                   /* (p1: armed, or cleared, at the MENU's close; not saved) */
+     case MI_CPU: cpu_put(0, v & 1u); break;            /* (p1: at the next power-on, main.c) */
+     case MI_CLOCK: cpu_put(1, v & 1u); break;          /* (0.9.9-stab: at the next power-on, main.c cpu_clock) */
+-    case MI_BT: bt_put(v % 3u); break;                 /* (V10.12: at once, bt.c; V10.35 2 AIR) */
++    case MI_BT: bt_put(v); break;                       /* (V10.12: at once, bt.c; V10.35 2 AIR; bt-host 3 HOST) */
+     }
+ }
+ /* the menu's step, any of KNOB 1..4 or OCT+ (s > 0) / OCT- (s < 0): the next / previous value, stopping at the ends;
+diff --git a/tools/audio_map.txt b/tools/audio_map.txt
+index 7b37a92..1f2f765 100644
+--- a/tools/audio_map.txt
++++ b/tools/audio_map.txt
+@@ -161,12 +161,12 @@ card_mot_of 60 text tsel_p
+ card_y 16 text lz_on
+ cb_channels 172 bt hw_freq
+ cg_near 126 text
+-chain_apply 276 text row_var sec_apply
++chain_apply 288 text row_var sec_apply
+ chain_busy 24 text
+ chain_cut 86 text
+ chain_defaults 30 text memset
+ chain_play_ui 88 text chain_prepare_at ui_message ui_say
+-chain_prepare_at 202 text chain_valid memcpy proj_import proj_pack project_capture song_stage transport_busy
++chain_prepare_at 184 text chain_valid memcpy proj_pack project_capture project_used song_stage transport_busy
+ chain_valid 50 text
+ cho_admit 50 hot_text
+ cho_lfo 154 text
+@@ -195,7 +195,7 @@ clay_mass 936 c2 clamp graph_h og_cos og_line_a og_node og_sin vx_col
+ clay_mod 480 text clay_is_hit clay_off mod_track_desc mod_voice_add
+ clay_off 116 text mod_track_desc
+ clay_pack 62 text
+-clay_pk 168 text clay_keys perf_key perf_press perf_slot
++clay_pk 168 text * clay_keys perf_key perf_press perf_slot
+ clay_sh 36 text
+ clay_step 90 text
+ clay_stop 114 text seq_note_off
+@@ -237,7 +237,8 @@ crash_log_put 138 text crash_code hex8 memcpy str_cpy str_len
+ cur_page 34 text
+ cursor_fix 30 text cursor_set tsel_p
+ cursor_set 62 text tsel_p
+-cv_alpha_hc 778 text cv_zoom_out
++cv_alpha_hc 876 text cv_zoom_out
++cv_band 34 text cv_begin
+ cv_begin 98 text lcd_sync
+ cv_blit 48 text dc_touch scr_blit
+ cv_blit_cells 586 text dc_cell dc_send scr_blit
+@@ -261,11 +262,12 @@ cv_text_on 20 text cv_text_flags
+ cv_text_r 48 text cv_text_on text_w
+ cv_text_up 276 text ag cv_alpha_hc cv_txt_note fold glyph ramp
+ cv_txt_note 96 text
+-cv_zoom_out 518 text
++cv_zoom_out 536 text
+ dac_block 54 hot_text click_render
+ db_block 206 text
+ dbg_boot 78 text memset
+ dc_cell 114 text
++dc_frame 56 text
+ dc_send 188 text lcd_data lcd_window scr_blit scr_out scr_rows
+ dc_touch 64 text
+ delay_zero 150 text
+@@ -313,14 +315,16 @@ draw_countin 374 text cv_begin cv_blit cv_key_hint draw_text_box kh_ink lcd_sync
+ draw_crumbs 474 text cv_text_fit cv_text_on cv_text_r fmt_frac fmt_int foot_crumbs foot_strip lz_fam lz_on nav_groups str_cat str_len text_w
+ draw_foot 676 text act_cols act_ready black_held cv_begin cv_blit cv_key_row cv_text_fit draw_crumbs foot_crumbs foot_h foot_hint foot_ph foot_strip foot_y grid_on knob_line lz_hint lz_on memcpy page_title steps_hash str_cpy str_hash tsel_p
+ draw_frame 158 text card_h card_y foot_y graph_h graph_y scr_fill
+-draw_graph 2348 text cur_page cv_begin cv_blit cv_rect cv_rrect cv_text cv_text_flags cv_text_in cv_text_on draw_tracks face_has fmt_int graph_body graph_h graph_signature graph_y ink_in knob_col nav_group_name nav_groups panel_send str_hash text_fit text_w toast_clear toast_on trk_engp tsel_p ux_mix vis_name
+-draw_head 2104 text batt_shown cur_page cv_begin cv_blit cv_frame cv_rect cv_rrect cv_text cv_text_fit cv_text_in cv_text_r fmt_cat fmt_int graph_project_used head_load head_msg project_cur_name roll_note roll_text seq_counting sound_name str_cat str_cpy str_hash str_len text_ink text_w trk_engp tsel_p
++draw_graph 752 text cur_page cv_band cv_begin cv_blit_cells cv_rrect cv_text_flags dc_frame draw_tracks draw_tracks_visual draw_vis_over graph_body graph_h graph_signature graph_y ink_in panel_send text_fit text_w toast_clear toast_on tsel_p ux_mix vis_sig
++draw_head 2076 text batt_shown cur_page cv_begin cv_blit cv_frame cv_rect cv_rrect cv_text cv_text_fit cv_text_in cv_text_r fmt_cat fmt_int graph_project_used head_load head_msg head_trk project_cur_name roll_note roll_text seq_counting sound_name str_cat str_cpy str_hash str_len text_ink text_w trk_engp tsel_p
+ draw_layer 1790 text bn_on bn_set chain_busy cv_begin cv_blit cv_rect cv_rrect cv_text_in cv_text_up draw_foot draw_tabs ev_len glo_drums graph_grid graph_h graph_roll graph_y hold_banner key_black key_place layer_cards ly_fx_cells ly_keyname perf_avail pfx_rec_ok pk_fill pr_follow pr_head_step preset_favorite project_recall_slot rec_clearable seq_col seq_sel steps_hash tsel_p
+ draw_menu 1372 text bt_hw_rxdiag bt_hw_status bt_prox_panel card_h card_y cv_begin cv_blit cv_key_row cv_rect cv_rrect draw_foot draw_head draw_tabs fill_around fmt_frac foot_h foot_y gauge_column menu_document menu_get menu_n menu_panel menu_scroll_max menu_set menu_short menu_tab menu_val mtab_first mtab_rows text_column text_w
+-draw_tabs 444 text lz_fam menu_tab mtab_first mtab_rows nav_ch nav_group_name nav_groups nav_sec scr_fill str_hash tabs_paint
++draw_tabs 448 text lz_fam menu_tab mtab_first mtab_rows nav_ch nav_group_name nav_groups nav_sec scr_fill str_hash tabs_paint
+ draw_text_box 36 text draw_text_line
+ draw_text_line 86 text cv_begin cv_blit cv_text ink_in lcd_sync text_w
+ draw_tracks 1394 text ag cur_page cv_begin cv_blit cv_keycap cv_rrect cv_text_fit cv_text_on glyph graph_h graph_y gx_pill kc_w scr_fill str_cpy str_hash strip_kind track_col6 trk_base4 trk_engp trk_level up_name user_of ux_mix
++draw_tracks_visual 228 text cur_page cv_band cv_begin cv_blit cv_text cv_text_r draw_tracks draw_vis_over fmt_int gx_pill str_cat vis_sig
++draw_vis_over 1864 text cur_page cv_rect cv_rrect cv_text cv_text_on cv_text_r fmt_frac fmt_int head_trk knob_col nav_group_name nav_groups seq_counting str_cat str_eq str_len text_fit text_w toast_on trk_engp tsel_p
+ drift_noise 102 text
+ drift_on 104 text cur_page roll_view seq_roll_view
+ drum_amp 68 text * drum_lane_of
+@@ -635,7 +639,7 @@ fop_bytes 56 text
+ fop_dec 72 text fmt_int str_len
+ fop_field 48 text cur_page
+ fop_ok 22 text trk_eng tsel_p
+-form_fexp 50 text *
++form_fexp 50 text
+ form_isqrt 42 text
+ formant_amp 102 text *
+ formant_block 1156 text * sy_enter sy_norm_lang sy_seek sy_take_entry sy_tick sy_voices sy_word sy_word_next
+@@ -882,6 +886,7 @@ gz_get 34 text boot_lz4
+ hc_run 518 text memcpy rec_on seq_src
+ head_load 58 text
+ head_msg 268 text cv_text cv_text_fit str_nth text_w
++head_trk 86 text cur_page
+ heat_bar 68 text gx_pill
+ heat_col 64 text
+ heat_on 28 text
+@@ -935,7 +940,7 @@ kc_w 22 text
+ kern 78 text glyph_at
+ key_black 28 text
+ key_next 316 text drum_oct_note dxo_on midi_local_held mo_key mo_kon trk_index
+-key_off 284 text drum_oct_note dxo_off input_off midi_local_held mo_koff rec_release trk_index trk_note_off
++key_off 284 text * drum_oct_note dxo_off input_off midi_local_held mo_koff rec_release trk_index trk_note_off
+ key_place 46 text key_black
+ keys_mode 38 text ckeys_on grid_on name_on pads_on skeys_on
+ keys_pg 56 text cur_page
+@@ -1329,7 +1334,7 @@ palette_to_stored 26 text
+ panel_btn_of 28 text
+ panel_enc 44 text fm1_enc_take
+ panel_init 174 text memcpy
+-panel_send 94 text
++panel_send 48 text dc_frame
+ panel_setup 550 text cv_begin cv_blit cv_text draw_text_box fm1_delay_ms fm1_enc_take fm1_input_edges fm1_wdt_feed memcpy scr_fill setup_show str_nth text_w ui_message
+ panic_block 290 text memset midi_out_event_at midi_silence_track mo_flush_of mo_koff pfx_hush
+ param_desc_of 36 text
+@@ -1545,7 +1550,7 @@ sc_gone 126 text scn_notes
+ scale_mask 32 text
+ scale_snap 52 text scale_mask
+ scale_steps 112 text scale_mask scale_snap
+-scene_follow_off 82 text input_off mo_koff
++scene_follow_off 82 text * input_off mo_koff
+ scene_ram_kept 22 text
+ scn_notes 278 text chord_build_mode trk_index
+ scope_at 238 text cv_rect scope_lod scope_seg
+@@ -1656,7 +1661,7 @@ song_save_as 786 text bt_hw_seg chain_valid fmt_int memcpy memset proj_err proj_
+ song_save_tail 196 bt chain_defaults memcpy memset
+ song_saved_index 110 text memcpy st_load
+ song_select 316 text jam_load memcpy memset proj_fetch project_used section_load song_flush song_index_load song_index_save song_mode_restore song_name transport_busy ui_message ui_say
+-song_stage 1684 text eng_live fit_valid fm6_sanitize fm6_unpack memcpy memset param_desc_of param_fit proj_import proj_steps row_src row_var
++song_stage 1786 text eng_live fit_valid fm6_sanitize fm6_unpack memcpy memset param_desc_of param_fit proj_import proj_steps row_src row_var
+ sound_name 74 text str_cpy trk_engp user_of
+ sound_put 338 text dx_kit_ok dx_take fm6_adopt fm6_set_patch fm6_unpack load_begin load_end memcpy param_desc_of param_fit param_kept proj_fm4 proj_phys_gone tsel_p
+ sp_chain 56 text
+@@ -1782,7 +1787,8 @@ toast_on 46 text lz_on
+ tone_set 174 hot_text
+ tools_key 234 text chain_busy ev_len se_do sel_set tl_do tsel_p ui_message undo_mark
+ track_clearable 38 text clay_has_pattern motion_count seq_is_empty trk_index
+-track_col6 1044 text cur_page cv_begin cv_blit cv_rrect cv_text_in fmt_int graph_y gx_pill gx_tube lz_on str_cpy text_w ux_mix
++track_col6 1042 text cur_page cv_begin cv_blit cv_rrect cv_text_in fmt_int gx_pill gx_tube str_cpy text_w track_columns_y ux_mix
++track_columns_y 38 text graph_y lz_on
+ track_comb 662 text pitch_inc soft_knee
+ track_defaults 26 text
+ track_defaults_steps 102 text chain_busy motion_reset step_clear trk_index
+@@ -1938,10 +1944,10 @@ vh_step 442 text memset
+ vh_xf 144 text
+ vis_full 78 text cur_page
+ vis_mp 936 bt * clamp og_cos og_sin ux_mix vk_heat
+-vis_name 186 text cv_text text_fit text_w
+ vis_new 84 text fmt_int ui_say
+ vis_ok 142 bt trk_eng trk_engp
+ vis_pick 38 bt vis_ok
++vis_sig 210 text seq_counting str_hash toast_on
+ vk_heat 72 text
+ voice_begin 304 text drum_note_lane noise32 voice_start
+ voice_block 1816 hot_text ! drift_noise kt_cut mod_voice mul64 voice_half
+-- 
+2.53.0
+

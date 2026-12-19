@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>SMK-25 → JIANT FM — Mapping &amp; Setup</title>
+<style>
+ body{font-family:system-ui,sans-serif;color:#111;max-width:900px;margin:24px auto;padding:0 16px}
+ h1{font-size:1.5em} h2{font-size:1.15em;margin-top:1.4em;border-bottom:2px solid #7a3fa0;padding-bottom:4px}
+ table{border-collapse:collapse;width:100%;margin:.6em 0}
+ th,td{border:1px solid #999;padding:5px 9px;text-align:left;font-size:.95em}
+ th{background:#f0e9f6}
+ .note{background:#fff6e0;border-left:4px solid #d9a520;padding:10px 12px;margin:1em 0;font-size:.92em}
+ .warn{background:#fdecec;border-left:4px solid #c0392b;padding:10px 12px;margin:1em 0;font-size:.92em}
+ code{background:#eee;padding:1px 4px;border-radius:3px}
+</style></head><body>
+<h1>M-VAVE SMK-25 → M-VAVE FM-1 running the JIANT firmware</h1>
+<p><b>File:</b> <code>JIANT-SMK25.mkc</code> · 474 B · all channels = 1 · derived byte-wise from the verified community Ableton base file.</p>
+
+<h2>Import</h2>
+<ol>
+<li>Open <b>MidiSuite</b> (m-vave.com/download → PC Software → MidiSuite (new)).<sup>†</sup></li>
+<li>Tab <i>Presets</i> → <i>Import Config</i> → <code>JIANT-SMK25.mkc</code></li>
+<li>Put it on a <b>user slot</b> (leave the factory slots), then <b>SAVE / SEND</b> — otherwise the SMK reverts on power-off.</li>
+<li>Switch slots on the keyboard: <b>hold BT + PAD-B</b> (SMK-25, 8 slots).</li>
+</ol>
+
+<h2>FM-1 settings (JIANT)</h2>
+<table>
+<tr><th>Setting</th><th>Value</th><th>Where</th></tr>
+<tr><td>Bluetooth</td><td><b>HOST</b> (FM-1 connects to the keyboard as BLE central — the bt-host modification; with the stock release, see "Connection" below)</td><td><code>MENU › SYSTEM › BLUETOOTH</code></td></tr>
+<tr><td>Track routing</td><td><b>SEL</b> (each channel plays the selected track)</td><td><code>GLO › SYSTEM</code> knob 3</td></tr>
+<tr><td>CC map</td><td><b>FACTORY</b> (the fixed JIANT map — this config matches it, no learn mode needed)</td><td><code>MENU › CONTROL › MIDI MAP</code></td></tr>
+<tr><td>6 tracks</td><td><b>TRACKS 6</b> (if T5/T6 should play)</td><td><code>MENU › AUDIO › TRACKS</code></td></tr>
+<tr><td>Clock</td><td><b>CLOCK INT</b> (the SMK-25 sends no MIDI clock)</td><td><code>GLO › GLOBAL › CLOCK</code></td></tr>
+</table>
+
+<h2>Knobs</h2>
+<table>
+<tr><th>Knob</th><th>Page A (CC)</th><th>Parameter</th><th>Knob</th><th>Page B (CC)</th><th>Parameter</th></tr>
+<tr><td>K1</td><td>74</td><td>CUT / Brightness (engine-specific)</td><td>K1-B</td><td>16</td><td>E1 = EDIT-1 knob 1</td></tr>
+<tr><td>K2</td><td>71</td><td>Resonance (engine-specific)</td><td>K2-B</td><td>17</td><td>E2 = EDIT-1 knob 2</td></tr>
+<tr><td>K3</td><td>73</td><td>Amp ATK</td><td>K3-B</td><td>18</td><td>E3 = EDIT-1 knob 3</td></tr>
+<tr><td>K4</td><td>75</td><td>Amp DEC</td><td>K4-B</td><td>19</td><td>E4 = EDIT-1 knob 4</td></tr>
+<tr><td>K5</td><td>72</td><td>Amp REL</td><td>K5-B</td><td>20</td><td>E5 = EDIT-2 knob 1</td></tr>
+<tr><td>K6</td><td>104</td><td>DIST (Drive)</td><td>K6-B</td><td>21</td><td>E6 = EDIT-2 knob 2</td></tr>
+<tr><td>K7</td><td>91</td><td>Reverb send</td><td>K7-B</td><td>22</td><td>E7 = EDIT-2 knob 3</td></tr>
+<tr><td>K8</td><td>94</td><td>Delay send</td><td>K8-B</td><td>23</td><td>E8 = EDIT-2 knob 4</td></tr>
+</table>
+<p class="note">CC 74/71 hit a different knob per engine (ANALOG CUT/RES, PHASE DCW, FM6 MLVL, DRUM TONE …). E1–E8 are generic: whatever the EDIT-1/EDIT-2 page of the chosen engine shows. Every CC acts on the track the channel plays — and is captured as automation while REC is on.</p>
+
+<h2>Pads</h2>
+<table>
+<tr><th>Pad</th><th>Sends</th><th>Effect in JIANT</th></tr>
+<tr><td>A1–A8</td><td>Notes 36, 38, 37, 39, 42, 46, 49, 51</td><td>GM drum kit: kick, snare, side stick, clap, closed hat, open hat, crash, ride — play on a DRUM-X track; on a melodic track they are normal notes (C1…)</td></tr>
+<tr><td>B1</td><td>CC64 (momentary)</td><td>Sustain pedal (hold)</td></tr>
+<tr><td>B2–B5</td><td>Notes 96, 98, 102, 104</td><td>DRUM-X ×4 ratchet: kick×4, snare×4, CH×4, OH×4 (mode band 94–105)</td></tr>
+<tr><td>B6–B7</td><td>Notes 24, 26</td><td>DRUM-X SHORT: short kick, short snare (band 23–34)</td></tr>
+<tr><td>B8</td><td>Note 12</td><td>DRUM-X GHOST: ghost kick (band 11–22)</td></tr>
+</table>
+
+<h2>Transport keys</h2>
+<table>
+<tr><th>Key</th><th>Sends</th><th>Effect</th></tr>
+<tr><td>PLAY</td><td>CC121</td><td>Reset All Controllers (bend/wheel/pedal back to rest)</td></tr>
+<tr><td>STOP</td><td>CC120</td><td>All Sound Off — panic</td></tr>
+<tr><td>REC</td><td>CC0</td><td>ignored by JIANT (reserve)</td></tr>
+</table>
+<p class="warn">JIANT has <b>no CC transport control</b> (no MMC, no song position): starting/stopping the sequencer from the SMK is <b>not</b> possible — only via clock from another master. STOP as a panic button is genuinely useful.</p>
+
+<h2>Connecting SMK-25 ↔ FM-1</h2>
+<ul>
+<li><b>Direct Bluetooth (with the bt-host modification):</b> set <code>MENU › SYSTEM › BLUETOOTH = HOST</code> on the FM-1; the FM-1 scans, pairs (Just Works) and connects to the SMK-25 as central — verified working, 11.25 ms connection interval. <b>Keep the keyboard close to the FM-1 while pairing</b> (arm's reach); at room distance the pairing handshake fails silently. After a power cycle, re-pair (no bond is stored).</li>
+<li><b>Direct Bluetooth (stock release):</b> the FM-1 is BLE peripheral only — two peripherals can't link, so use one of the paths below instead.</li>
+<li><b>USB:</b> <code>MENU › SYSTEM › USB › HOST</code>, SMK-25 on USB-C (powered hub if needed). In USB-HOST mode there is no USB link to the PC (no editor/installer).</li>
+<li><b>Bridge (always works):</b> SMK-25 (USB/BT) → phone/PC app → FM-1 (USB device, or connect "JIANT FM-1" from the computer). All FM-1 inputs are live at once and merged.</li>
+</ul>
+
+<h2>Firmware versions</h2>
+<p>MidiSuite 2.0.0 expects the 2026 dual-Bluetooth firmware on the SMK-25 — check the keyboard's device firmware first. On the JIANT side the fixed CC map needs <b>MIDI MAP = FACTORY</b> (or CUSTOM ADD). If the editor rejects the import, enter the values from this sheet by hand — the <b>.mkc format is community-reverse-engineered</b>.</p>
+<p class="note"><sup>†</sup> Sheet built 2026-12-14: base = SMK25_Config.mkc (Christine1204 repo), 35 bytes patched byte-wise, every record read back programmatically; the RGB fingerprint of the pad records unchanged (alignment proof). English version 2026-12-20.</p>
+</body></html>
