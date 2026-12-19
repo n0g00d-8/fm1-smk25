@@ -4,7 +4,8 @@
  "recipient": "juanjiant@gmail.com",
  "sent_at": "2026-12-19T21:37:51.824Z",
  "last_seen_message_ids": [
-  "<010001a2903d6439-69f47c12-8e6e-4104-829c-a337b294c293-000000@email.amazonses.com>"
+  "<010001a2903d6439-69f47c12-8e6e-4104-829c-a337b294c293-000000@email.amazonses.com>",
+  "<r1@x>"
  ],
  "note": "watcher: alert on incoming agentmail messages newer than sent_at or ids not in last_seen"
 }
