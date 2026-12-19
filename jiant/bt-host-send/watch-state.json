@@ -1,0 +1,10 @@
+{
+ "inbox_id": "n000nhermes@agentmail.to",
+ "thread_id": "69946dfc-bd95-4d47-9e47-c54fe0b20861",
+ "recipient": "juanjiant@gmail.com",
+ "sent_at": "2026-12-19T21:37:51.824Z",
+ "last_seen_message_ids": [
+  "<010001a2903d6439-69f47c12-8e6e-4104-829c-a337b294c293-000000@email.amazonses.com>"
+ ],
+ "note": "watcher: alert on incoming agentmail messages newer than sent_at or ids not in last_seen"
+}
